@@ -1,11 +1,15 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Model, Types, UpdateQuery, model } from 'mongoose';
+import { PositionStatus } from '../enums/organization-structure.enums';
 import { Department, DepartmentDocument } from './department.schema';
 
 export type PositionDocument = HydratedDocument<Position>;
 
 @Schema({ collection: 'positions', timestamps: true })
 export class Position {
+  @Prop({ type: String, required: true, unique: true })
+  positionId: string; // BR-5: Unique ID for entities
+
   @Prop({ type: String, required: true, unique: true })
   code: string;
 
@@ -15,11 +19,31 @@ export class Position {
   @Prop({ type: String })
   description?: string;
 
+  @Prop({ type: String, required: true })
+  jobKey: string; // BR-10: Position must have JobKey
+
   @Prop({ type: Types.ObjectId, ref: 'Department', required: true })
-  departmentId: Types.ObjectId;
+  departmentId: Types.ObjectId; // BR-10: Position must have Dept ID
+
+  @Prop({ type: Types.ObjectId, ref: 'payGrade', required: true })
+  payGradeId: Types.ObjectId; // BR-10: Position must have Pay Grade
 
   @Prop({ type: Types.ObjectId, ref: 'Position' })
-  reportsToPositionId?: Types.ObjectId;
+  reportsToPositionId?: Types.ObjectId; // BR-30: Reporting manager (if not top-level)
+
+  @Prop({
+    type: String,
+    enum: Object.values(PositionStatus),
+    default: PositionStatus.VACANT,
+    required: true,
+  })
+  status: PositionStatus; // BR-16: Valid status values
+
+  @Prop({ type: String, required: true })
+  costCenter: string; // BR-30: Creation requires Cost Center
+
+  @Prop({ type: Date })
+  effectiveEnd?: Date; // BR-37: Delimiting requires effectiveEnd date
 
   @Prop({ type: Boolean, default: true })
   isActive: boolean;
@@ -66,12 +90,18 @@ function isObjectIdLike(value: unknown): value is Types.ObjectId | string {
 PositionSchema.pre('save', async function (next) {
   try {
     const doc = this as HydratedDocument<Position>;
-    const DepartmentModel = model<DepartmentDocument>(Department.name);
-    doc.reportsToPositionId = await resolveDepartmentHead(
-      DepartmentModel,
-      doc.departmentId,
-      doc._id,
-    );
+    // Only auto-set reportsToPositionId if not explicitly provided (allows manual reporting line changes - REQ-OSM-02)
+    if (!doc.reportsToPositionId && doc.departmentId) {
+      const DepartmentModel = model<DepartmentDocument>(Department.name);
+      const headId = await resolveDepartmentHead(
+        DepartmentModel,
+        doc.departmentId,
+        doc._id,
+      );
+      if (headId) {
+        doc.reportsToPositionId = headId;
+      }
+    }
     next();
   } catch (error) {
     next(error as Error);
@@ -86,6 +116,15 @@ PositionSchema.pre('findOneAndUpdate', async function (next) {
     }
 
     const update = rawUpdate;
+
+    // Only auto-set reportsToPositionId if not explicitly provided in the update
+    const hasExplicitReportsTo =
+      (update.$set && 'reportsToPositionId' in update.$set) ||
+      'reportsToPositionId' in update;
+
+    if (hasExplicitReportsTo) {
+      return next(); // Skip auto-setting if explicitly provided
+    }
 
     let departmentId: Types.ObjectId | string | undefined;
 
@@ -123,15 +162,17 @@ PositionSchema.pre('findOneAndUpdate', async function (next) {
       (this.getQuery()._id as Types.ObjectId) || undefined,
     );
 
-    if (update.$set) {
-      update.$set.reportsToPositionId = headId;
-    } else {
-      update.$set = {
-        reportsToPositionId: headId,
-      } as UpdateQuery<Position>['$set'];
+    if (headId) {
+      if (update.$set) {
+        update.$set.reportsToPositionId = headId;
+      } else {
+        update.$set = {
+          reportsToPositionId: headId,
+        } as UpdateQuery<Position>['$set'];
+      }
+      this.setUpdate(update);
     }
 
-    this.setUpdate(update);
     next();
   } catch (error) {
     next(error as Error);

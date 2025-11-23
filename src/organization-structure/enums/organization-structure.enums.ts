@@ -34,3 +34,11 @@ export enum ChangeLogAction {
   DEACTIVATED = 'DEACTIVATED',
   REASSIGNED = 'REASSIGNED',
 }
+
+export enum PositionStatus {
+  ACTIVE = 'active',
+  FROZEN = 'frozen',
+  INACTIVE = 'inactive',
+  VACANT = 'vacant',
+  DELIMITED = 'delimited',
+}

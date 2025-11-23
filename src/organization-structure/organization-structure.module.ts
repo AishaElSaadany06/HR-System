@@ -20,6 +20,10 @@ import {
   StructureChangeRequest,
   StructureChangeRequestSchema,
 } from './models/structure-change-request.schema';
+import {
+  EmployeeProfileStub,
+  PayrollStub,
+} from './utils/integration-stubs';
 
 @Module({
   imports: [
@@ -36,6 +40,10 @@ import {
     ]),
   ],
   controllers: [OrganizationStructureController],
-  providers: [OrganizationStructureService],
+  providers: [
+    OrganizationStructureService,
+    EmployeeProfileStub,
+    PayrollStub,
+  ],
 })
 export class OrganizationStructureModule {}
